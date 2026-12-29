@@ -1,16 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import ThemeToggle from "@/components/ThemeToggle";
+import TopBar from "@/components/TopBar";
 import StatsBar from "@/components/StatsBar";
 import Arena from "@/components/Arena";
-import HistoryStrip from "@/components/HistoryStrip";
+import MatchSidebar from "@/components/MatchSidebar";
 import MenuScreen from "@/components/MenuScreen";
 import NumberPad from "@/components/NumberPad";
 import ResultOverlay from "@/components/ResultOverlay";
 import Confetti from "@/components/Confetti";
 import Toss from "@/components/Toss";
-import { RollingText } from "@/components/MotionPrimitives";
 import { IMAGE_MAP } from "@/lib/images";
 import { getCpuChoice, DIFFICULTIES } from "@/lib/cpu";
 
@@ -26,7 +25,10 @@ const initialState = {
   ball: 0,
   ballSeq: 0,
   history: [],
+  ballFeed: [],
   bestScore: 0,
+  wins: 0,
+  matchesPlayed: 0,
   lastBall: { text: "\u2013", cls: "text-slate-400 dark:text-slate-500" },
   msg: "Choose a game mode to get started.",
   subtitle: "Match the computer's number and you're out.",
@@ -75,6 +77,8 @@ export default function Game() {
     const validOvers = ["unlimited", 2, 5, 10];
     patch({
       bestScore: Number(localStorage.getItem("bestScore") || 0),
+      wins: Number(localStorage.getItem("hc-wins") || 0),
+      matchesPlayed: Number(localStorage.getItem("hc-played") || 0),
       ...(DIFFICULTIES.includes(savedDiff) ? { difficulty: savedDiff } : {}),
       ...(validOvers.includes(Number(savedOvers)) || savedOvers === "unlimited"
         ? { oversLimit: savedOvers === "unlimited" ? "unlimited" : Number(savedOvers) }
@@ -106,6 +110,7 @@ export default function Game() {
       target: 0,
       ball: 0,
       history: [],
+      ballFeed: [],
       isAnimating: false,
       shaking: false,
       result: null,
@@ -134,6 +139,7 @@ export default function Game() {
       role,
       ball: 0,
       history: [],
+      ballFeed: [],
       score: role === "bat" ? 0 : s.score,
       cpuScore: role === "bowl" ? 0 : s.cpuScore,
       isAnimating: false,
@@ -246,6 +252,7 @@ export default function Game() {
       target: 0,
       ball: 0,
       history: [],
+      ballFeed: [],
       result: null,
       isAnimating: false,
       shaking: false,
@@ -318,6 +325,14 @@ export default function Game() {
 
   /* ---------- Out handling ---------- */
 
+  const recordMatchPlayed = (won = false) => {
+    const nextPlayed = ref.current.matchesPlayed + 1;
+    const nextWins = won ? ref.current.wins + 1 : ref.current.wins;
+    localStorage.setItem("hc-played", String(nextPlayed));
+    if (won) localStorage.setItem("hc-wins", String(nextWins));
+    patch({ matchesPlayed: nextPlayed, wins: nextWins });
+  };
+
   const handleOutBatting = () => {
     const s = ref.current;
     patch({
@@ -328,6 +343,7 @@ export default function Game() {
     });
 
     if (s.mode === "quick") {
+      recordMatchPlayed(false);
       patch({
         msg: `Out! You scored ${s.score}. Resetting pitch for a new run\u2026`,
       });
@@ -369,6 +385,8 @@ export default function Game() {
 
   const showResult = (outcome) => {
     const s = ref.current;
+    recordMatchPlayed(outcome === "win");
+
     let title, sub;
     if (outcome === "win") {
       title = "Victory!";
@@ -425,14 +443,39 @@ export default function Game() {
   const resolveBall = (userChoice, cpuChoice) => {
     const s = ref.current;
     const out = userChoice === cpuChoice;
+    const nextBallNum = s.ball + 1;
     const nextSeq = s.ballSeq + 1;
     const runsThisBall = s.role === "bat" ? userChoice : cpuChoice;
 
+    const overIdx = Math.floor((nextBallNum - 1) / 6);
+    const ballInOver = ((nextBallNum - 1) % 6) + 1;
+    const overTag = `${overIdx}.${ballInOver}`;
+
     const history = [...s.history, { id: nextSeq, runs: runsThisBall, out }];
     if (history.length > 8) history.shift();
-    patch({ ball: s.ball + 1, ballSeq: nextSeq, history, activeChoice: null });
 
-    const chipText = `${s.role === "bat" ? "Batting" : "Bowling"} \u00b7 Ball ${s.ball + 1}`;
+    const ballFeed = [
+      ...s.ballFeed,
+      {
+        id: nextSeq,
+        overTag,
+        userChoice,
+        cpuChoice,
+        runs: runsThisBall,
+        out,
+        role: s.role,
+      },
+    ];
+
+    patch({
+      ball: nextBallNum,
+      ballSeq: nextSeq,
+      history,
+      ballFeed,
+      activeChoice: null,
+    });
+
+    const chipText = `${s.role === "bat" ? "Batting" : "Bowling"} \u00b7 Ball ${nextBallNum + 1}`;
 
     if (out && s.role === "bat") {
       handleOutBatting();
@@ -496,7 +539,11 @@ export default function Game() {
         const prevScore = s.score;
         const hitMilestone =
           Math.floor(prevScore / 50) < Math.floor(score / 50);
-        const hitBest = s.mode === "quick" && s.bestScore > 0 && prevScore <= s.bestScore && score > s.bestScore;
+        const hitBest =
+          s.mode === "quick" &&
+          s.bestScore > 0 &&
+          prevScore <= s.bestScore &&
+          score > s.bestScore;
         if (hitMilestone || hitBest) {
           patch({ confettiKey: ref.current.confettiKey + 1 });
         }
@@ -662,21 +709,21 @@ export default function Game() {
   if (state.phase === "menu" || state.phase === "toss" || state.phase === "over") {
     stats = [
       {
-        label: "Score",
+        label: "Your Score",
         value: state.phase === "over" ? state.score : 0,
         cls: "text-slate-900 dark:text-white",
         accent: "you",
       },
       {
-        label: state.mode === "match" && state.phase === "over" ? "CPU" : "Last Ball",
-        value: state.mode === "match" && state.phase === "over" ? state.cpuScore : "\u2013",
+        label: state.mode === "match" ? "CPU Score" : "Last Ball",
+        value: state.mode === "match" ? state.cpuScore : "\u2013",
         cls:
-          state.mode === "match" && state.phase === "over"
+          state.mode === "match"
             ? "text-cpu dark:text-cpu-soft"
             : "text-slate-400 dark:text-slate-500",
       },
       {
-        label: "Best",
+        label: "Personal Best",
         value: state.bestScore,
         cls: "text-slate-900 dark:text-white",
       },
@@ -761,41 +808,38 @@ export default function Game() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col items-center px-4 py-8 sm:py-12 bg-[#f5f6f9] text-slate-700 dark:bg-ink-950 dark:text-slate-200 selection:bg-you/20 dark:selection:bg-you/30 transition-colors duration-300 ${
+      className={`min-h-screen flex flex-col items-center justify-start px-4 sm:px-6 lg:px-8 py-5 sm:py-7 bg-[#f4f6fa] text-slate-700 dark:bg-ink-950 dark:text-slate-200 selection:bg-you/20 dark:selection:bg-you/30 transition-colors duration-300 ${
         state.shaking ? "animate-shake" : ""
       }`}
     >
-      <ThemeToggle />
+      <TopBar
+        phase={state.phase}
+        mode={state.mode}
+        difficulty={state.difficulty}
+        oversLimit={state.oversLimit}
+        innings={state.innings}
+        bestScore={state.bestScore}
+        wins={state.wins}
+        onMenu={goToMenu}
+        onRestart={() => startGame(state.mode || "quick")}
+      />
 
-      {/* Header */}
-      <header className="text-center mb-6 sm:mb-8">
-        <div className="inline-flex items-center gap-2">
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
-            Hand Cricket
-          </h1>
-        </div>
-        <RollingText
-          as="p"
-          text={state.subtitle}
-          className="mt-1 text-sm text-slate-500 dark:text-slate-400"
-        />
-      </header>
-
-      <main className="w-full max-w-2xl flex flex-col gap-4">
+      <main className="w-full max-w-6xl">
         {state.phase === "menu" ? (
           <MenuScreen
             bestScore={state.bestScore}
+            wins={state.wins}
+            matchesPlayed={state.matchesPlayed}
             difficulty={state.difficulty}
             onDifficultyChange={setDifficulty}
             oversLimit={state.oversLimit}
             onOversChange={setOvers}
             onStart={startGame}
           />
-        ) : (
-          <div className="flex flex-col gap-4 animate-stage-in">
-            <StatsBar stats={stats} chase={chase} />
-
-            {state.phase === "toss" ? (
+        ) : state.phase === "toss" ? (
+          /* Toss Screen: Widescreen 2-column split with Match Context Card on right */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch animate-stage-in">
+            <div className="lg:col-span-7">
               <Toss
                 stage={state.tossStage}
                 coin={state.tossCoin}
@@ -804,87 +848,119 @@ export default function Game() {
                 onCall={callToss}
                 onChoose={chooseToss}
               />
-            ) : (
-              <>
-                <Arena
-                  playerLabel={state.playerLabel}
-                  cpuLabel={state.cpuLabel}
-                  playerHandSrc={IMAGE_MAP[state.playerHandValue]}
-                  cpuHandSrc={IMAGE_MAP[state.cpuHandValue]}
-                  playerNum={state.isAnimating ? "?" : state.playerNumShown ?? "\u2013"}
-                  cpuNum={state.isAnimating ? "?" : state.cpuNumShown ?? "\u2013"}
-                  animating={state.isAnimating}
-                  bobKey={state.bobKey}
-                  revealKey={state.revealKey}
-                  chip={state.chip}
-                  outcome={state.outcome}
-                  role={state.role}
-                />
+            </div>
+            <aside className="lg:col-span-5 rounded-3xl glass-card p-6 sm:p-7 flex flex-col justify-between gap-5">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-you dark:text-you-soft">
+                  Match Conditions
+                </span>
+                <h2 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  Two-Innings Tactical Duel
+                </h2>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  Winning the toss lets you dictate the tempo. Bat first to post an imposing total, or bowl first to read the CPU early and chase with a clear target.
+                </p>
+              </div>
 
-                {/* Status Message Pill */}
-                <div className="flex justify-center">
-                  <RollingText
-                    as="p"
-                    role="status"
-                    aria-live="polite"
-                    text={state.msg}
-                    className="text-center text-sm font-medium text-slate-600 dark:text-slate-300 min-h-[1.5em] px-3"
-                  />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl glass-pill p-3.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    Overs Limit
+                  </div>
+                  <div className="mt-1 text-base font-bold text-slate-900 dark:text-white capitalize tabular-nums">
+                    {state.oversLimit === "unlimited"
+                      ? "Unlimited"
+                      : `${state.oversLimit} Overs (${state.oversLimit * 6}b)`}
+                  </div>
                 </div>
+                <div className="rounded-2xl glass-pill p-3.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    CPU Difficulty
+                  </div>
+                  <div className="mt-1 text-base font-bold text-you dark:text-you-soft capitalize">
+                    {state.difficulty}
+                  </div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        ) : (
+          /* Live Gameplay: 60/40 Split-Stage Command Center */
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start animate-stage-in">
+            {/* Primary Left Stage (7 cols): Scoreboard + Dueling Arena + Controls */}
+            <div className="lg:col-span-7 flex flex-col gap-4">
+              <StatsBar stats={stats} chase={chase} />
 
-                <HistoryStrip history={state.history} />
+              <Arena
+                playerLabel={state.playerLabel}
+                cpuLabel={state.cpuLabel}
+                playerHandSrc={IMAGE_MAP[state.playerHandValue]}
+                cpuHandSrc={IMAGE_MAP[state.cpuHandValue]}
+                playerNum={state.isAnimating ? "?" : state.playerNumShown ?? "\u2013"}
+                cpuNum={state.isAnimating ? "?" : state.cpuNumShown ?? "\u2013"}
+                animating={state.isAnimating}
+                bobKey={state.bobKey}
+                revealKey={state.revealKey}
+                chip={state.chip}
+                outcome={state.outcome}
+                role={state.role}
+                msg={state.msg}
+              />
 
-                {state.phase === "break" ? (
-                  <section
-                    aria-label="Innings break"
-                    className="rounded-3xl glass-card p-5 text-center flex flex-col items-center gap-3 animate-pop-in overflow-hidden relative"
-                  >
+              {state.phase === "break" ? (
+                <section
+                  aria-label="Innings break"
+                  className="rounded-3xl glass-card p-5 text-center flex flex-col sm:flex-row items-center justify-between gap-4 animate-pop-in overflow-hidden relative"
+                >
+                  <div className="text-center sm:text-left">
                     <span className="text-[10px] font-bold uppercase tracking-widest text-you dark:text-you-soft">
-                      Switching Sides
+                      Innings Break &middot; Switching Sides
                     </span>
-                    <div className="text-base sm:text-lg font-semibold text-slate-900 dark:text-white tabular-nums">
+                    <div className="mt-0.5 text-base sm:text-lg font-semibold text-slate-900 dark:text-white tabular-nums">
                       Target set at <span className="text-you dark:text-you-soft">{state.target}</span> runs
                     </div>
-                    <button
-                      type="button"
-                      onClick={skipInningsBreak}
-                      className="rounded-full px-5 py-2 text-xs font-semibold cursor-pointer btn-primary-lumen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-you/50"
-                    >
-                      Start 2nd Innings &rarr;
-                    </button>
-                    <div
-                      aria-hidden="true"
-                      className="absolute bottom-0 inset-x-0 h-1 bg-slate-200/70 dark:bg-ink-800"
-                    >
-                      <div className="h-full bg-you dark:bg-you-bright break-progress" />
-                    </div>
-                  </section>
-                ) : (
-                  <NumberPad
-                    onPick={playBall}
-                    disabled={!controlsEnabled}
-                    activeChoice={state.activeChoice}
-                    role={state.role}
-                  />
-                )}
-              </>
-            )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={skipInningsBreak}
+                    className="shrink-0 rounded-full px-5 py-2.5 text-xs font-semibold cursor-pointer btn-primary-lumen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-you/50"
+                  >
+                    Start 2nd Innings &rarr;
+                  </button>
+                  <div
+                    aria-hidden="true"
+                    className="absolute bottom-0 inset-x-0 h-1 bg-slate-200/70 dark:bg-ink-800"
+                  >
+                    <div className="h-full bg-you dark:bg-you-bright break-progress" />
+                  </div>
+                </section>
+              ) : (
+                <NumberPad
+                  onPick={playBall}
+                  disabled={!controlsEnabled}
+                  activeChoice={state.activeChoice}
+                  role={state.role}
+                />
+              )}
+            </div>
 
-            <div className="mt-1 flex flex-col items-center gap-3">
-              <button
-                type="button"
-                onClick={goToMenu}
-                className="inline-flex items-center gap-2 rounded-full glass-card px-4 py-2 text-xs sm:text-sm font-semibold text-slate-500 cursor-pointer transition-all duration-200 hover:text-cpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cpu/40 active:scale-95 dark:text-slate-400 dark:hover:text-cpu-soft"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.1" viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                  <path d="M3 3v5h5" />
-                </svg>
-                Quit to Menu
-              </button>
-              <footer className="text-[11px] text-slate-400 dark:text-slate-500 text-center">
-                Keys 0 &ndash; 6 to play &middot; R to quit &middot; T to toggle theme
-              </footer>
+            {/* Right Telemetry & Tactical Sidebar (5 cols) */}
+            <div className="lg:col-span-5">
+              <MatchSidebar
+                mode={state.mode}
+                role={state.role}
+                innings={state.innings}
+                ball={state.ball}
+                score={state.score}
+                cpuScore={state.cpuScore}
+                target={state.target}
+                bestScore={state.bestScore}
+                oversLimit={state.oversLimit}
+                difficulty={state.difficulty}
+                history={state.history}
+                ballFeed={state.ballFeed}
+                playerPicks={state.playerPicks}
+              />
             </div>
           </div>
         )}

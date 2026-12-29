@@ -18,7 +18,7 @@ const DOT_STYLES = {
 function OutcomeBadge({ animating, outcome, revealKey }) {
   if (animating) {
     return (
-      <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
+      <div className="pointer-events-none absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 z-20">
         <span className="inline-flex items-center gap-1 rounded-full glass-card px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-300 shadow-sm">
           <span className="w-1.5 h-1.5 rounded-full bg-you animate-ping" />
           Clash
@@ -29,7 +29,7 @@ function OutcomeBadge({ animating, outcome, revealKey }) {
 
   if (!outcome) {
     return (
-      <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
+      <div className="pointer-events-none absolute left-1/2 top-[46%] -translate-x-1/2 -translate-y-1/2 z-10">
         <span className="inline-flex items-center justify-center rounded-full glass-pill px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
           VS
         </span>
@@ -53,7 +53,7 @@ function OutcomeBadge({ animating, outcome, revealKey }) {
   return (
     <div
       key={`callout-${revealKey}`}
-      className="pointer-events-none absolute left-1/2 top-1/2 -translate-y-1/2 z-20 arena-callout"
+      className="pointer-events-none absolute left-1/2 top-[46%] -translate-y-1/2 z-20 arena-callout"
     >
       <span
         className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider whitespace-nowrap ${badgeCls}`}
@@ -101,14 +101,14 @@ function HandSide({
         className={`text-[10px] sm:text-[11px] font-semibold uppercase tracking-widest text-center ${labelCls}`}
       />
 
-      <div className="h-36 sm:h-46 flex flex-col items-center justify-end">
+      <div className="h-36 sm:h-44 flex flex-col items-center justify-end">
         <div className={mirror ? "-scale-x-100" : ""}>
           <div
             key={animating ? `throw-${bobKey}` : `reveal-${revealKey}`}
             className={animating ? "hand-throw" : "hand-reveal"}
           >
             <div
-              className={`w-26 h-26 sm:w-34 sm:h-34 rounded-2xl bg-white p-1.5 shadow-card overflow-hidden transition-shadow duration-300 ${ringCls} ${
+              className={`w-26 h-26 sm:w-33 sm:h-33 rounded-2xl bg-white p-1.5 shadow-card overflow-hidden transition-shadow duration-300 ${ringCls} ${
                 mirror ? "rotate-2" : "-rotate-2"
               }`}
             >
@@ -160,13 +160,14 @@ export default function Arena({
   chip,
   outcome,
   role,
+  msg,
 }) {
   const isMatchedOut = outcome?.type === "out";
   const runsScored = outcome?.type === "runs" ? outcome.runs : 0;
 
   return (
     <section
-      className={`relative rounded-3xl glass-card px-5 pt-12 pb-6 sm:px-8 sm:pt-13 sm:pb-7 overflow-hidden transition-all duration-300 ${
+      className={`relative rounded-3xl glass-card pt-12 pb-4 px-5 sm:px-8 overflow-hidden transition-all duration-300 ${
         !animating && isMatchedOut ? "ring-1 ring-rose-500/40" : ""
       }`}
       aria-label="Arena"
@@ -191,7 +192,7 @@ export default function Arena({
 
       {/* Center divider line */}
       <div
-        className="absolute left-1/2 top-12 bottom-6 w-px bg-gradient-to-b from-transparent via-slate-200/90 to-transparent pointer-events-none dark:via-white/10"
+        className="absolute left-1/2 top-12 bottom-16 w-px bg-gradient-to-b from-transparent via-slate-200/90 to-transparent pointer-events-none dark:via-white/10"
         aria-hidden="true"
       />
 
@@ -229,6 +230,19 @@ export default function Arena({
           runsScored={runsScored}
         />
       </div>
+
+      {/* Integrated Lower-Third Commentary Ticker */}
+      {msg && (
+        <div className="relative z-10 mt-5 pt-3.5 border-t border-slate-200/80 dark:border-white/8 flex items-center justify-center">
+          <RollingText
+            as="p"
+            role="status"
+            aria-live="polite"
+            text={msg}
+            className="text-center text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 min-h-[1.35rem]"
+          />
+        </div>
+      )}
     </section>
   );
 }
